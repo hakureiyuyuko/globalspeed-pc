@@ -1,0 +1,6 @@
+.device_id
+server.log
+server.pid
+nodes.json.bak
+__pycache__/
+*.pyc

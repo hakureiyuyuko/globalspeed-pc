@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=全球网测
+Name[zh_CN]=全球网测 桌面版
+Comment=中国信通院测速节点 · 桌面测速工具（非官方兼容实现）
+Exec=bash -c 'cd "$(dirname "$1")" && ./start.sh' dummy %k
+Icon=network-transmit-receive
+Terminal=false
+Categories=Network;Utility;
+StartupWMClass=GlobalSpeedTest
+StartupNotify=true
