@@ -1,14 +1,11 @@
-.device_id
-server.log
-server.pid
-nodes.json.bak
-nodes.builtin.json
-nodes_official*.json
-nodes.refreshed*.json
-__pycache__/
-*.pyc
+# 本地构建产物（二进制由 CI 发布到 Releases）
+gnt-go
+gnt-go-*
+gnt-go.exe
 
-# Go CLI 本地构建产物（二进制由 CI 发布到 Releases）
-cli-go/gnt-go
-cli-go/gnt-go-*
-cli-go/gnt-go.exe
+# 刷新节点表时的旧表备份
+nodes.json.bak
+
+# 临时文件
+*.swp
+.DS_Store

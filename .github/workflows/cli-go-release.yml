@@ -49,11 +49,9 @@ jobs:
           cache: false
 
       - name: Vet
-        working-directory: cli-go
         run: go vet ./...
 
       - name: Build
-        working-directory: cli-go
         env:
           CGO_ENABLED: "0"
           GOOS: linux
@@ -70,7 +68,6 @@ jobs:
 
       - name: Smoke test (amd64 only)
         if: matrix.goarch == 'amd64'
-        working-directory: cli-go
         run: |
           set -euo pipefail
           chmod +x "${{ matrix.asset }}"
@@ -83,8 +80,8 @@ jobs:
         with:
           name: ${{ matrix.asset }}
           path: |
-            cli-go/${{ matrix.asset }}
-            cli-go/${{ matrix.asset }}.sha256
+            ${{ matrix.asset }}
+            ${{ matrix.asset }}.sha256
           if-no-files-found: error
 
   release:
@@ -99,8 +96,8 @@ jobs:
         id: ver
         run: |
           set -euo pipefail
-          v="$(sed -n 's/^const version = "\(.*\)"/\1/p' cli-go/main.go | head -1)"
-          if [ -z "$v" ]; then echo "cannot read version from cli-go/main.go" >&2; exit 1; fi
+          v="$(sed -n 's/^const version = "\(.*\)"/\1/p' main.go | head -1)"
+          if [ -z "$v" ]; then echo "cannot read version from main.go" >&2; exit 1; fi
           echo "version=$v" >> "$GITHUB_OUTPUT"
           echo "tag=cli-go-v$v" >> "$GITHUB_OUTPUT"
           echo "version=$v tag=cli-go-v$v"
@@ -160,12 +157,13 @@ jobs:
           ./gnt-go-linux-amd64 refresh
           ```
 
-          - 命令、参数、JSON / CSV 字段与 `gnt.py` 一致，详见仓库 `README.md` 与 `cli-go/README.md`
+          - 命令、参数、JSON / CSV 字段与原 Python 版 `gnt.py` 一致，详见本分支 `README.md`
           - 节点表读取优先级：`GNT_NODES` → 可执行文件同目录 `nodes.json` → 当前目录 `nodes.json` → 内置 596 节点
           - 节点表刷新（`refresh`）会写入当前目录 `./nodes.json`
           - 设备标识保存在 `~/.config/globalspeed-pc/device_id`
 
           由 `.github/workflows/cli-go-release.yml` 在 `cli-go` 分支 / `cli-go-v*` 标签上自动构建发布。
+          本分支为独立的 Go 实现（Python 桌面版在 `main` 分支）。
           EOF
           } > notes.md
           if gh release view "$TAG" >/dev/null 2>&1; then
