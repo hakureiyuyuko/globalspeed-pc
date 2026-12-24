@@ -7,3 +7,8 @@ nodes_official*.json
 nodes.refreshed*.json
 __pycache__/
 *.pyc
+
+# Go CLI 本地构建产物（二进制由 CI 发布到 Releases）
+cli-go/gnt-go
+cli-go/gnt-go-*
+cli-go/gnt-go.exe

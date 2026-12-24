@@ -1,0 +1,179 @@
+name: cli-go build & release
+
+on:
+  push:
+    branches:
+      - cli-go
+    tags:
+      - "cli-go-v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: cli-go-release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: build linux/${{ matrix.arch }} (${{ matrix.desc }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - goarch: amd64
+            goarm: ""
+            arch: amd64
+            desc: x86-64
+            asset: gnt-go-linux-amd64
+          - goarch: arm64
+            goarm: ""
+            arch: arm64
+            desc: aarch64
+            asset: gnt-go-linux-arm64
+          - goarch: arm
+            goarm: "7"
+            arch: armv7
+            desc: arm32-ARMv7
+            asset: gnt-go-linux-armv7
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
+
+      - name: Vet
+        working-directory: cli-go
+        run: go vet ./...
+
+      - name: Build
+        working-directory: cli-go
+        env:
+          CGO_ENABLED: "0"
+          GOOS: linux
+          GOARCH: ${{ matrix.goarch }}
+        run: |
+          set -euo pipefail
+          if [ -n "${{ matrix.goarm }}" ]; then
+            export GOARM="${{ matrix.goarm }}"
+          fi
+          go build -trimpath -ldflags "-s -w" -o "${{ matrix.asset }}" .
+          sha256sum "${{ matrix.asset }}" > "${{ matrix.asset }}.sha256"
+          file "${{ matrix.asset }}"
+          ls -lh "${{ matrix.asset }}"
+
+      - name: Smoke test (amd64 only)
+        if: matrix.goarch == 'amd64'
+        working-directory: cli-go
+        run: |
+          set -euo pipefail
+          chmod +x "${{ matrix.asset }}"
+          "./${{ matrix.asset }}" version
+          "./${{ matrix.asset }}" list -p 上海 | tail -2
+          "./${{ matrix.asset }}" list --json | python3 -c "import sys,json; d=json.load(sys.stdin); print('nodes:', len(d)); assert len(d) >= 500"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset }}
+          path: |
+            cli-go/${{ matrix.asset }}
+            cli-go/${{ matrix.asset }}.sha256
+          if-no-files-found: error
+
+  release:
+    name: publish GitHub release
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Get version
+        id: ver
+        run: |
+          set -euo pipefail
+          v="$(sed -n 's/^const version = "\(.*\)"/\1/p' cli-go/main.go | head -1)"
+          if [ -z "$v" ]; then echo "cannot read version from cli-go/main.go" >&2; exit 1; fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "tag=cli-go-v$v" >> "$GITHUB_OUTPUT"
+          echo "version=$v tag=cli-go-v$v"
+
+      - name: Download artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Checksums
+        run: |
+          set -euo pipefail
+          cd dist
+          sha256sum gnt-go-linux-* > SHA256SUMS
+          ls -la
+
+      - name: Create or update release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ steps.ver.outputs.tag }}
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          set -euo pipefail
+          {
+            echo "## 全球网测 CLI · Go 版 v${VERSION}"
+            echo
+            cat <<'EOF'
+          单文件静态二进制（`CGO_ENABLED=0`、已 strip），内嵌 596 个测速节点，**无需 Python / 任何运行时**，拷到无头设备即可运行。
+
+          ### 下载
+
+          | 文件 | 架构 | 适用设备 |
+          |---|---|---|
+          | `gnt-go-linux-amd64` | x86-64 | 常见 PC / 服务器 / 小主机 |
+          | `gnt-go-linux-arm64` | aarch64 | ARM64 服务器、树莓派 3+/4/5（64 位系统）、ARM 路由器 |
+          | `gnt-go-linux-armv7` | arm32（ARMv7 hard-float） | 树莓派 2 / Zero 2、32 位 ARM 设备 |
+
+          `SHA256SUMS` 与各 `.sha256` 用于校验。
+
+          ### 使用
+
+          ```bash
+          sha256sum -c SHA256SUMS
+          chmod +x gnt-go-linux-amd64        # 按你的架构选对应文件
+          ./gnt-go-linux-amd64 --help
+
+          ./gnt-go-linux-amd64 list -p 上海
+          ./gnt-go-linux-amd64 ping --all --top 10
+          ./gnt-go-linux-amd64 speed --auto
+          ./gnt-go-linux-amd64 speed --auto --json
+          ./gnt-go-linux-amd64 speed --id 0 --mode down --duration 5
+          ./gnt-go-linux-amd64 ip
+          ./gnt-go-linux-amd64 refresh
+          ```
+
+          - 命令、参数、JSON / CSV 字段与 `gnt.py` 一致，详见仓库 `README.md` 与 `cli-go/README.md`
+          - 节点表读取优先级：`GNT_NODES` → 可执行文件同目录 `nodes.json` → 当前目录 `nodes.json` → 内置 596 节点
+          - 节点表刷新（`refresh`）会写入当前目录 `./nodes.json`
+          - 设备标识保存在 `~/.config/globalspeed-pc/device_id`
+
+          由 `.github/workflows/cli-go-release.yml` 在 `cli-go` 分支 / `cli-go-v*` 标签上自动构建发布。
+          EOF
+          } > notes.md
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --title "全球网测 CLI · Go 版 v${VERSION}（x86-64 / aarch64 / armv7）" --notes-file notes.md
+          else
+            gh release create "$TAG" --target "$GITHUB_SHA" \
+              --title "全球网测 CLI · Go 版 v${VERSION}（x86-64 / aarch64 / armv7）" \
+              --notes-file notes.md
+          fi
+          gh release upload "$TAG" dist/* --clobber
+          echo "--- release assets ---"
+          gh release view "$TAG" --json tagName,name,assets \
+            --jq '{tag: .tagName, name: .name, assets: [.assets[] | {name, size}]}'

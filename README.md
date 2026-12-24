@@ -15,9 +15,9 @@ Python 后端 + 本地网页界面（Chrome `--app` 独立窗口），无需编�
 没有桌面环境、没有浏览器、只想跑在路由器 / 小主机 / 服务器 / 定时任务里时，用 CLI：
 
 - `gnt.py`（Python 版，本分支自带）—— 与桌面版**共用同一套协议与测速引擎**（直接 `import app`），只有 Python 3 标准库依赖
-- `cli-go/gnt-go`（**Go 版单文件二进制**，`cli-go` 分支）—— 功能 / 参数 / 输出与 `gnt.py` 一致，不需要 Python，内嵌 596 节点表，详见 [cli-go/README.md](cli-go/README.md)
+- `gnt-go`（**Go 版单文件二进制**，`cli-go` 分支）—— 功能 / 参数 / 输出与 `gnt.py` 一致，不需要 Python，内嵌 596 节点表；GitHub **Releases** 提供 `gnt-go-linux-amd64`（x86-64）、`gnt-go-linux-arm64`（aarch64）、`gnt-go-linux-armv7`（arm32）三个架构下载，详见 [cli-go/README.md](cli-go/README.md)
 
-下文以 `gnt.py` 为例；用 Go 版把命令里的 `gnt.py` 换成 `cli-go/gnt-go` 即可。
+下文以 `gnt.py` 为例；用 Go 版把命令里的 `gnt.py` 换成 `gnt-go` 即可。
 
 ### 1. 安装与部署
 
@@ -283,7 +283,7 @@ IP       183.229.99.205
 |---|---|
 | `app.py` | 后端：协议实现、测速引擎、HTTP API（只用 Python 标准库） |
 | `gnt.py` | **CLI 版**：无头设备终端测速（list / ping / speed / ip / refresh） |
-| `cli-go/` | **Go 版 CLI**（`cli-go` 分支）：源码 + 静态二进制 `gnt-go` + 构建脚本，详见 `cli-go/README.md` |
+| `cli-go/` | **Go 版 CLI**（`cli-go` 分支）：Go 源码 + 构建脚本，CI 编译多架构二进制发布到 Releases，详见 `cli-go/README.md` |
 | `index.html` / `app.js` / `style.css` / `icon.svg` | 前端界面（由后端在 `/ui/*` 路径提供） |
 | `nodes.json` | 内置 596 个测速节点（来自官方 v4.4.8 节点表，已实网验证可用） |
 | `全球网测节点.csv` | 同样的节点，Excel 可直接打开（序号/省份/城市/运营商/节点名/IP/端口） |
@@ -329,25 +329,43 @@ IP       183.229.99.205
 
 ---
 
-## 六、Go 版 CLI（`cli-go` 分支 · 单文件二进制）
+## 六、Go 版 CLI（`cli-go` 分支 · CI 编译 · Releases 多架构二进制）
 
-本仓库的 `cli-go` 分支提供 Go 实现的 CLI，编译为单个静态二进制 `cli-go/gnt-go`（Linux amd64，约 7 MB）：
+本仓库的 `cli-go` 分支提供 Go 实现的 CLI，编译为单个静态二进制（`CGO_ENABLED=0`、已 strip），
+由 GitHub Actions 自动构建并发布到 **Releases**：
 
-- 无需 Python / 任何运行时，拷到无头设备、路由器、服务器即可运行
-- 596 个节点表用 `go:embed` 编进二进制，单文件即可 `list / ping / speed`
-- 支持交叉编译：`CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build ...`（详见 `cli-go/build.sh`）
+| 资产 | 架构 | 适用设备 |
+|---|---|---|
+| `gnt-go-linux-amd64` | x86-64 | 常见 PC / 服务器 / 小主机 |
+| `gnt-go-linux-arm64` | aarch64 | ARM64 服务器、树莓派 3+/4/5（64 位系统）、ARM 路由器 |
+| `gnt-go-linux-armv7` | arm32（ARMv7 hard-float） | 树莓派 2 / Zero 2、32 位 ARM 设备 |
+| `SHA256SUMS` / `*.sha256` | — | 校验用 |
+
+Release 页面：<https://github.com/hakureiyuyuko/globalspeed-pc/releases>（标签 `cli-go-v<版本>`）。
+
+特点：
+
+- 无需 Python / 任何运行时，拷到无头设备、路由器、服务器即可运行（内嵌 596 节点表，单文件即可 `list / ping / speed`）
 - 子命令、筛选/测速参数、JSON/CSV 字段、退出码与 `gnt.py` 完全一致
 - `gnt-go refresh` 用 Go 标准库 `crypto/des` 直接解密节点表，写当前目录 `./nodes.json`（优先级：`GNT_NODES` → 可执行文件同目录 → 当前目录 → 内置）
+- 可本地交叉编译：`CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build ...`（`cli-go/build.sh`）
 
 ```bash
-cd cli-go
-./gnt-go list -p 上海
-./gnt-go ping --all --top 10
-./gnt-go speed --auto
-./gnt-go speed --auto --json > result.json
-./gnt-go speed --id 0 --mode down --duration 5
-./gnt-go ip
+# 从 Releases 下载对应架构后
+sha256sum -c SHA256SUMS
+chmod +x gnt-go-linux-amd64
+./gnt-go-linux-amd64 list -p 上海
+./gnt-go-linux-amd64 ping --all --top 10
+./gnt-go-linux-amd64 speed --auto
+./gnt-go-linux-amd64 speed --auto --json > result.json
+./gnt-go-linux-amd64 speed --id 0 --mode down --duration 5
+./gnt-go-linux-amd64 ip
 ```
+
+CI 工作流 `.github/workflows/cli-go-release.yml`：推送 `cli-go` 分支 / `cli-go-v*` 标签 / 手动触发时，
+在 `ubuntu-latest` 上用 Go stable 矩阵编译三个架构（`go vet` → build → `.sha256` → amd64 冒烟测试），
+再用内置 `GITHUB_TOKEN` 创建/更新 Release 并上传资产（已存在则覆盖）。
+发新版本只需改 `cli-go/main.go` 的 `const version` 后推送。
 
 完整说明见 [cli-go/README.md](cli-go/README.md)。
 
