@@ -10,7 +10,47 @@ Python 后端 + 本地网页界面（Chrome `--app` 独立窗口），无需编�
 
 ---
 
-## 一、怎么用
+## 一、命令行版（CLI，无头设备 / 服务器）
+
+没有桌面环境或浏览器时，用 `gnt.py` 直接终端测速（与桌面版共用同一套协议与引擎，仅需 Python 3 标准库）：
+
+```bash
+chmod +x gnt.py
+
+./gnt.py list --province 上海          # 列出节点（可按 --province/-p、--oper/-o、--search/-s 筛选）
+./gnt.py ping --all --top 10           # 批量 TCP 延迟探测，按延迟排序（--json 可机读）
+./gnt.py speed --search 上海电信       # 指定节点测速（下行+上行）
+./gnt.py speed --id 0 --mode down --duration 5
+./gnt.py speed --auto                  # 按本机出口 IP/归属地自动匹配 + 选延迟最低节点
+./gnt.py speed --auto --json           # JSON 输出，适合脚本
+./gnt.py ip                            # 出口 IP / 归属地 / 运营商（ip138）
+./gnt.py refresh                       # 刷新官方节点表
+```
+
+常用参数：
+
+| 参数 | 说明 |
+|---|---|
+| `--mode down\|up\|both` | 仅下行 / 仅上行 / 双向（默认 both） |
+| `--duration 8` / `--warmup 2` | 每阶段正式时长 / 预热秒数 |
+| `--threads-down 8` / `--threads-up 4` | 并发线程数 |
+| `--id N` / `--ids 0,1,2` / `--search 关键词` / `--auto` | 选择节点（`list` 可查 id） |
+| `--json` | 结果 JSON 输出到 stdout，进度写 stderr |
+| `--csv file.csv` | 把结果追加重定向到 CSV |
+
+终端里会有实时速率进度条（非 TTY 自动关闭），Ctrl+C 安全结束会话。
+
+示例输出：
+
+```
+节点：上海电信  124.74.52.254:65499  （指定 id=0）
+模式：仅下行   时长：3.0 s（预热 1.0 s）   线程：下行 8 / 上行 4
+下行：平均 1209.10 Mbps   峰值 1288.02 Mbps   传输 576.9 MB
+```
+
+---
+
+## 二、桌面版（图形界面）
 
 ```bash
 ./start.sh
@@ -42,11 +82,12 @@ Python 后端 + 本地网页界面（Chrome `--app` 独立窗口），无需编�
 
 ---
 
-## 二、文件说明
+## 三、文件说明
 
 | 文件 | 说明 |
 |---|---|
 | `app.py` | 后端：协议实现、测速引擎、HTTP API（只用 Python 标准库） |
+| `gnt.py` | **CLI 版**：无头设备终端测速（list / ping / speed / ip / refresh） |
 | `index.html` / `app.js` / `style.css` / `icon.svg` | 前端界面（由后端在 `/ui/*` 路径提供） |
 | `nodes.json` | 内置 596 个测速节点（来自官方 v4.4.8 节点表，已实网验证可用） |
 | `全球网测节点.csv` | 同样的节点，Excel 可直接打开（序号/省份/城市/运营商/节点名/IP/端口） |
@@ -59,7 +100,7 @@ Python 后端 + 本地网页界面（Chrome `--app` 独立窗口），无需编�
 
 ---
 
-## 三、协议（逆向还原要点）
+## 四、协议（逆向还原要点）
 
 | 项 | 值 |
 |---|---|
@@ -81,7 +122,7 @@ Python 后端 + 本地网页界面（Chrome `--app` 独立窗口），无需编�
 
 ---
 
-## 四、兼容性
+## 五、兼容性
 
 - Linux（已在 LMDE 7 / Cinnamon / X11 实测）；只要 Python 3 + Chrome/Chromium 的桌面系统均可。
 - 仅支持 IPv4（与内置节点表一致）；IPv6 未实现。
@@ -90,7 +131,7 @@ Python 后端 + 本地网页界面（Chrome `--app` 独立窗口），无需编�
 - 结果不保存历史、不向官方 `upload_data_std.php` 上报。
 - 若官方节点表变更，左侧「刷新官方节点表」会重新拉取并解密；旧表备份为 `nodes.json.bak`。
 
-## 五、致谢
+## 六、致谢
 
 协议与脱壳分析参考了开源项目 [yssite/qqwc-pc](https://github.com/yssite/qqwc-pc)（MIT）的逆向结论；
 本工程为 Python + 网页实现，节点表独立从官方接口拉取解密核对。
