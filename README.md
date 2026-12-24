@@ -12,8 +12,12 @@ Python 后端 + 本地网页界面（Chrome `--app` 独立窗口），无需编�
 
 ## 一、命令行版（CLI，无头设备 / 服务器）
 
-没有桌面环境、没有浏览器、只想跑在路由器 / 小主机 / 服务器 / 定时任务里时，用 `gnt.py`。
-它与桌面版**共用同一套协议与测速引擎**（直接 `import app`），只有 Python 3 标准库依赖。
+没有桌面环境、没有浏览器、只想跑在路由器 / 小主机 / 服务器 / 定时任务里时，用 CLI：
+
+- `gnt.py`（Python 版，本分支自带）—— 与桌面版**共用同一套协议与测速引擎**（直接 `import app`），只有 Python 3 标准库依赖
+- `cli-go/gnt-go`（**Go 版单文件二进制**，`cli-go` 分支）—— 功能 / 参数 / 输出与 `gnt.py` 一致，不需要 Python，内嵌 596 节点表，详见 [cli-go/README.md](cli-go/README.md)
+
+下文以 `gnt.py` 为例；用 Go 版把命令里的 `gnt.py` 换成 `cli-go/gnt-go` 即可。
 
 ### 1. 安装与部署
 
@@ -279,6 +283,7 @@ IP       183.229.99.205
 |---|---|
 | `app.py` | 后端：协议实现、测速引擎、HTTP API（只用 Python 标准库） |
 | `gnt.py` | **CLI 版**：无头设备终端测速（list / ping / speed / ip / refresh） |
+| `cli-go/` | **Go 版 CLI**（`cli-go` 分支）：源码 + 静态二进制 `gnt-go` + 构建脚本，详见 `cli-go/README.md` |
 | `index.html` / `app.js` / `style.css` / `icon.svg` | 前端界面（由后端在 `/ui/*` 路径提供） |
 | `nodes.json` | 内置 596 个测速节点（来自官方 v4.4.8 节点表，已实网验证可用） |
 | `全球网测节点.csv` | 同样的节点，Excel 可直接打开（序号/省份/城市/运营商/节点名/IP/端口） |
@@ -322,7 +327,31 @@ IP       183.229.99.205
 - 结果不保存历史、不向官方 `upload_data_std.php` 上报。
 - 若官方节点表变更，左侧「刷新官方节点表」会重新拉取并解密；旧表备份为 `nodes.json.bak`。
 
-## 六、致谢
+---
+
+## 六、Go 版 CLI（`cli-go` 分支 · 单文件二进制）
+
+本仓库的 `cli-go` 分支提供 Go 实现的 CLI，编译为单个静态二进制 `cli-go/gnt-go`（Linux amd64，约 7 MB）：
+
+- 无需 Python / 任何运行时，拷到无头设备、路由器、服务器即可运行
+- 596 个节点表用 `go:embed` 编进二进制，单文件即可 `list / ping / speed`
+- 支持交叉编译：`CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build ...`（详见 `cli-go/build.sh`）
+- 子命令、筛选/测速参数、JSON/CSV 字段、退出码与 `gnt.py` 完全一致
+- `gnt-go refresh` 用 Go 标准库 `crypto/des` 直接解密节点表，写当前目录 `./nodes.json`（优先级：`GNT_NODES` → 可执行文件同目录 → 当前目录 → 内置）
+
+```bash
+cd cli-go
+./gnt-go list -p 上海
+./gnt-go ping --all --top 10
+./gnt-go speed --auto
+./gnt-go speed --auto --json > result.json
+./gnt-go speed --id 0 --mode down --duration 5
+./gnt-go ip
+```
+
+完整说明见 [cli-go/README.md](cli-go/README.md)。
+
+## 七、致谢
 
 协议与脱壳分析参考了开源项目 [yssite/qqwc-pc](https://github.com/yssite/qqwc-pc)（MIT）的逆向结论；
 本工程为 Python + 网页实现，节点表独立从官方接口拉取解密核对。
