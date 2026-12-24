@@ -2,5 +2,8 @@
 server.log
 server.pid
 nodes.json.bak
+nodes.builtin.json
+nodes_official*.json
+nodes.refreshed*.json
 __pycache__/
 *.pyc
