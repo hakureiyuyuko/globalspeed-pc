@@ -138,7 +138,32 @@ def pick_node(nodes, args):
             sys.exit(2)
         return cand[0], "搜索 “%s”" % args.search
 
-    eprint("请指定节点：--id N / --ids 0,1,2 / --search 关键词 / --auto")
+    # 只给了筛选条件（--province / --oper）：在筛选结果里挑 TCP 延迟最低的
+    if getattr(args, "province", "") or getattr(args, "oper", ""):
+        cands = filter_nodes(nodes, args)
+        if not cands:
+            eprint("没有匹配筛选条件的节点")
+            sys.exit(2)
+        if len(cands) == 1:
+            return cands[0], "筛选命中 %d 个节点" % len(cands)
+        if is_tty():
+            progress("筛选命中 %d 个节点，正在探测延迟选最低…" % len(cands))
+        best = None
+        with ThreadPoolExecutor(max_workers=min(32, len(cands))) as ex:
+            futs = [(n, ex.submit(core.tcp_rtt, n["hostip"], n["port"], 1, 1.2)) for n in cands]
+            for n, f in futs:
+                try:
+                    r = f.result()
+                except Exception:
+                    continue
+                if r.get("rtt") is not None and (best is None or r["rtt"] < best[1]):
+                    best = (n, r["rtt"])
+        progress_done()
+        if best:
+            return best[0], "筛选 + 最低延迟 %.1f ms" % best[1]
+        return cands[0], "筛选命中（均超时，取第一个）"
+
+    eprint("请指定节点：--id N / --ids 0,1,2 / --search 关键词 / --auto / -p 省 -o 运营商")
     sys.exit(2)
 
 

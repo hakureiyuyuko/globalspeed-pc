@@ -12,41 +12,232 @@ Python 后端 + 本地网页界面（Chrome `--app` 独立窗口），无需编�
 
 ## 一、命令行版（CLI，无头设备 / 服务器）
 
-没有桌面环境或浏览器时，用 `gnt.py` 直接终端测速（与桌面版共用同一套协议与引擎，仅需 Python 3 标准库）：
+没有桌面环境、没有浏览器、只想跑在路由器 / 小主机 / 服务器 / 定时任务里时，用 `gnt.py`。
+它与桌面版**共用同一套协议与测速引擎**（直接 `import app`），只有 Python 3 标准库依赖。
+
+### 1. 安装与部署
+
+CLI 最小运行文件只有 3 个：`gnt.py`、`app.py`、`nodes.json`。
 
 ```bash
-chmod +x gnt.py
-
-./gnt.py list --province 上海          # 列出节点（可按 --province/-p、--oper/-o、--search/-s 筛选）
-./gnt.py ping --all --top 10           # 批量 TCP 延迟探测，按延迟排序（--json 可机读）
-./gnt.py speed --search 上海电信       # 指定节点测速（下行+上行）
-./gnt.py speed --id 0 --mode down --duration 5
-./gnt.py speed --auto                  # 按本机出口 IP/归属地自动匹配 + 选延迟最低节点
-./gnt.py speed --auto --json           # JSON 输出，适合脚本
-./gnt.py ip                            # 出口 IP / 归属地 / 运营商（ip138）
-./gnt.py refresh                       # 刷新官方节点表
+git clone git@github.com:hakureiyuyuko/globalspeed-pc.git
+cd globalspeed-pc
+chmod +x gnt.py          # 网页上传的仓库可能没带可执行位；git 克隆的已有
+./gnt.py --help
 ```
 
-常用参数：
+只往远端无头设备拷 3 个文件也可以：
+
+```bash
+scp gnt.py app.py nodes.json user@host:/opt/gnt/
+ssh user@host 'cd /opt/gnt && chmod +x gnt.py && ./gnt.py ip'
+```
+
+依赖：
+- `python3`（3.7+ 即可，无第三方包）
+- 可选：`cryptography` —— 只有 `gnt.py refresh` 需要（解密官方 DES 节点表）；没有它其余功能照常用
+
+### 2. 子命令总览
+
+| 子命令 | 作用 | 典型用法 |
+|---|---|---|
+| `list` | 列出 / 筛选测速节点 | `./gnt.py list -p 上海` |
+| `ping` | 节点 TCP 握手延迟批量探测，按延迟排序 | `./gnt.py ping --all --top 10` |
+| `speed` | 对节点测速（下行 / 上行 / 双向） | `./gnt.py speed --auto` |
+| `ip` | 查本机出口 IP / 归属地 / 运营商（ip138） | `./gnt.py ip` |
+| `refresh` | 从官方重新拉取并解密节点表 | `./gnt.py refresh` |
+
+所有子命令都支持 `-h/--help` 查看完整参数，例如 `./gnt.py speed --help`。
+
+### 3. `list` —— 列出节点
+
+公共筛选参数（`list` / `ping` / `speed` 都支持）：
 
 | 参数 | 说明 |
 |---|---|
-| `--mode down\|up\|both` | 仅下行 / 仅上行 / 双向（默认 both） |
-| `--duration 8` / `--warmup 2` | 每阶段正式时长 / 预热秒数 |
-| `--threads-down 8` / `--threads-up 4` | 并发线程数 |
-| `--id N` / `--ids 0,1,2` / `--search 关键词` / `--auto` | 选择节点（`list` 可查 id） |
-| `--json` | 结果 JSON 输出到 stdout，进度写 stderr |
-| `--csv file.csv` | 把结果追加重定向到 CSV |
+| `-p, --province 上海` | 按省份筛选（子串匹配） |
+| `-o, --oper 电信` | 按运营商：电信 / 移动 / 联通 / 教育网 / 广电网 |
+| `-s, --search 关键词` | 搜索节点名 / IP / 城市 / 省份 |
+| `--json` | 输出 JSON 数组 |
 
-终端里会有实时速率进度条（非 TTY 自动关闭），Ctrl+C 安全结束会话。
+```bash
+./gnt.py list --province 上海
+./gnt.py list --oper 移动 --search 重庆
+./gnt.py list --json | python3 -m json.tool | head
+```
 
-示例输出：
+输出示例：
+
+```
+    ID  省份       运营     节点名              IP               端口
+ ------------------------------------------------------------------------
+     0  上海       电信     上海电信             124.74.52.254    65499
+     1  上海       联通     上海联通             210.51.57.10     65499
+     2  上海       移动     上海移动             117.135.123.34   65499
+     3  上海       教育网    上海教育网            42.247.29.6      65499
+
+共 4 个节点（筛选结果）
+```
+
+`ID` 就是后面 `--id` / `--ids` 用的编号。
+
+### 4. `ping` —— 批量延迟探测
+
+做的是 **TCP 握手 RTT**（对应官方 `MyPingHelper.do_tcpping`），不是 ICMP ping；并发 64 路。
+
+| 参数 | 默认 | 说明 |
+|---|---|---|
+| 不指定节点参数 | — | 探测所有筛选结果（如 `-p 上海` 只测上海 4 个） |
+| `--id N` | — | 只探测一个节点 |
+| `--ids 0,1,2` / `10-20` | — | 探测多个节点（支持区间） |
+| `--top N` | 20 | 只显示延迟最低的前 N 个 |
+| `--all` | — | 显示全部结果（含超时） |
+| `--count N` | 2 | 每个节点握手几次取平均 |
+| `--timeout 秒` | 1.5 | 单次连接超时 |
+| `--json` | — | JSON 输出（含 `rtt`/`min`/`loss`，超时 `rtt` 为 `null`） |
+
+```bash
+./gnt.py ping --province 上海
+./gnt.py ping --all --top 10            # 596 个全测，约 10~20 秒
+./gnt.py ping --ids 0-5 --count 3 --timeout 2
+./gnt.py ping --oper 移动 --json > ping_mobile.json
+```
+
+输出示例：
+
+```
+    排名  省份       运营     节点名              延迟(ms)     IP               丢包
+ ------------------------------------------------------------------------------
+     1  上海       电信     上海电信             33.3       124.74.52.254    0%
+     2  上海       移动     上海移动             34.8       117.135.123.34   0%
+     3  上海       联通     上海联通             35.1       210.51.57.10     0%
+     4  上海       教育网    上海教育网            66.2       42.247.29.6      0%
+
+在线 4 / 4，已显示 4 个（--all 显示全部）
+```
+
+### 5. `speed` —— 测速
+
+**节点选择**（四选一，另支持 `-p/-o` 筛选直选）：
+
+| 参数 | 说明 |
+|---|---|
+| `--id N` | 指定节点 id（`list` 查看） |
+| `--ids 0,1,2` | 多个 id，取第一个 |
+| `--search 上海电信` | 关键词匹配节点；优先精确匹配节点名，否则取第一个命中的 |
+| `--auto` | 自动：ip138 识别本机出口 IP/归属地/运营商 → 调官方 `mobilematch_many.php` 拿候选 → 并发探测候选延迟 → 选延迟最低的那个 |
+| `-p 省 -o 运营商` | 只给筛选条件：在筛选结果里并发测延迟，自动选最低的（命中 1 个则直接用它） |
+
+**测速参数**：
+
+| 参数 | 默认 | 说明 |
+|---|---|---|
+| `--mode both` | both | `down` 仅下行 / `up` 仅上行 / `both` 双向（先下后上） |
+| `--duration 8` | 8 秒 | 每阶段正式测速时长（不含预热） |
+| `--warmup 2` | 2 秒 | 每阶段预热时长（不计入平均值） |
+| `--threads-down 8` | 8 | 下行并发连接数 |
+| `--threads-up 4` | 4 | 上行并发连接数 |
+| `--bandwidth 200` | 200 | 会话声明的签约带宽 Mbps（仅声明用，不限制吞吐） |
+| `--json` | — | stdout 只输出 JSON；进度/提示写 stderr |
+| `--csv 文件` | — | 结束后把一行结果追加到 CSV（UTF-8-BOM，Excel 可直接打开） |
+
+```bash
+./gnt.py speed --id 0                          # 下行+上行
+./gnt.py speed --search 上海电信 --mode down --duration 5
+./gnt.py speed --auto                          # 自动选最优节点
+./gnt.py speed --auto --mode both --duration 10 --threads-down 16 --threads-up 6
+./gnt.py speed --province 上海 --oper 电信 --mode up --duration 5
+./gnt.py speed --auto --json > result.json
+./gnt.py speed --auto --csv ~/gnt-history.csv
+```
+
+终端运行时（TTY）会显示实时进度条，非 TTY（重定向 / 管道 / cron）自动关闭，避免日志刷屏：
 
 ```
 节点：上海电信  124.74.52.254:65499  （指定 id=0）
 模式：仅下行   时长：3.0 s（预热 1.0 s）   线程：下行 8 / 上行 4
-下行：平均 1209.10 Mbps   峰值 1288.02 Mbps   传输 576.9 MB
+开始下行测速…
+下行 [████████████████████] 1209.1 Mbps   4.8/ 5.0s  测速
+...
+========== 测速结果 ==========
+节点  上海电信（上海 电信） 124.74.52.254:65499
+下行  平均 1209.10 Mbps  峰值 1288.02 Mbps
+上行  平均 79.83 Mbps  峰值 87.35 Mbps
+耗时  15.8 s
 ```
+
+`--json` 输出结构（stdout）：
+
+```json
+{
+ "node": {"id": 0, "hostname": "上海电信", "pname": "上海", "oper": "电信",
+          "hostip": "124.74.52.254", "port": "65499"},
+ "mode": "both", "duration_s": 8.0, "warmup_s": 2.0,
+ "threads_down": 8, "threads_up": 4,
+ "ok": true, "error": null,
+ "down": {"avg": 1188.0, "max": 1246.7, "min": 1090.2,
+          "samples": [1102.1, 1150.3, "..."], "total_bytes": 1234567890},
+ "up":   {"avg": 79.8, "max": 87.4, "min": 70.1,
+          "samples": [75.2, 80.1, "..."], "total_bytes": 98765432},
+ "elapsed_s": 20.4
+}
+```
+
+- `ok=false` 时 `error` 为错误信息（例如节点拒绝会话 `-1-`）
+- 未测的方向（如 `--mode down` 时的 `up`）为 `null`
+- `samples` 为去过预热的每秒采样速率（Mbps）
+
+`--csv` 追加的列：`时间, 节点, 省份, 运营商, IP, 端口, 模式, 下行平均Mbps, 下行峰值Mbps, 上行平均Mbps, 上行峰值Mbps, 耗时s`
+
+**中断与退出码**：Ctrl+C 会关闭连接并结束节点会话（标记 `error: "interrupted"`，退出码 130）；其他退出码：`0` 成功、`1` 测速/网络失败或无在线节点、`2` 节点参数错误。
+
+### 6. `ip` 与 `refresh`
+
+```bash
+./gnt.py ip
+```
+```
+IP       183.229.99.205
+归属地   中国 重庆 重庆 江津
+运营商   移动
+来源     ip138
+```
+
+```bash
+./gnt.py refresh
+# → 已更新节点表：596 个节点（旧表备份为 nodes.json.bak）
+```
+`refresh` 需要 `cryptography`（DES 解密）；没有装时命令会报错，其余功能不受影响。
+
+### 7. 脚本 / 定时任务示例
+
+```bash
+# cron：每 30 分钟自动选节点测一次下行，保存 JSON 文件
+*/30 * * * * cd /opt/gnt && ./gnt.py speed --auto --mode down --duration 5 --json > /var/log/gnt-$(date +\%s).json 2>>/var/log/gnt.err
+
+# 只取下行平均速率（stdout 是纯 JSON，可直接给 python 解析）
+./gnt.py speed --auto --mode down --json 2>/dev/null \
+  | python3 -c "import sys,json; print(json.load(sys.stdin)['down']['avg'])"
+
+# 每日追加到历史 CSV
+0 3 * * * cd /opt/gnt && ./gnt.py speed --auto --csv /var/log/gnt-history.csv
+```
+
+注意：`--json` 会把所有人类可读提示都放到 stderr，所以 `2>/dev/null` 后 stdout 是干净 JSON；`--auto` 会先打印 `本机出口：...` 到 stderr，不影响解析。
+
+### 8. CLI 与桌面版对照
+
+| 能力 | CLI `gnt.py` | 桌面版（`app.py` + 浏览器） |
+|---|---|---|
+| 运行环境 | 只需 Python 3，可无头 / SSH | 还要 Chrome/Chromium 图形界面 |
+| 节点列表 / 筛选 | ✓ | ✓ |
+| 批量延迟 + 排序 | ✓ | ✓ |
+| 自动匹配最优节点 | ✓（`--auto`） | ✓（推荐节点） |
+| 上下行测速 | ✓ | ✓（仪表盘 + 实时曲线） |
+| 机读输出 | ✓ `--json` / `--csv` | 仅界面显示 |
+| 输出 IP / 归属地 | ✓ | ✓（右上角） |
+| 刷新节点表 | ✓（需 cryptography） | ✓ |
+| 历史记录 | 靠 `--csv` 追加 | 不保存 |
 
 ---
 
